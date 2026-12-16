@@ -1,0 +1,12 @@
+The batch 2 build updated silver incrementally (lightweight DELETE of changed keys, then INSERT):
+   ┌─table──────────────────┬─delete_statements─┐
+1. │ jaffle_silver.orders   │                 1 │
+2. │ jaffle_silver.payments │                 1 │
+   └────────────────────────┴───────────────────┘
+
+Incremental (after batch 1 + batch 2) vs full refresh on all data, all columns:
+   ┌─table─────────────┬─incremental_rows─┬─full_refresh_rows─┬─only_in_incremental─┬─only_in_full_refresh─┬─result─┐
+1. │ payments          │             3633 │              3633 │                   0 │                    0 │ EQUAL  │
+2. │ customers_history │              515 │               515 │                   0 │                    0 │ EQUAL  │
+3. │ orders            │             3055 │              3055 │                   0 │                    0 │ EQUAL  │
+   └───────────────────┴──────────────────┴───────────────────┴─────────────────────┴──────────────────────┴────────┘

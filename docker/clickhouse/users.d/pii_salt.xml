@@ -1,0 +1,31 @@
+<clickhouse>
+    <!--
+        The salt (HMAC key) used to hash PII lives only in the ClickHouse server, read from the
+        container's PII_SALT environment variable. dbt models call getSetting('custom_pii_salt'),
+        so the value never appears in dbt code, compiled SQL or the dbt profile.
+        Only users with this profile can hash PII; the constraint stops a session from changing it.
+    -->
+    <profiles>
+        <pii_transformer>
+            <profile>default</profile>
+            <custom_pii_salt from_env="PII_SALT"/>
+            <!-- Otherwise every query's settings, the salt included, are written to system.query_log. -->
+            <log_query_settings>0</log_query_settings>
+            <constraints>
+                <custom_pii_salt>
+                    <readonly/>
+                </custom_pii_salt>
+                <log_query_settings>
+                    <readonly/>
+                </log_query_settings>
+            </constraints>
+        </pii_transformer>
+    </profiles>
+
+    <!-- The dbt user (CLICKHOUSE_USER in .env) runs with that profile. -->
+    <users>
+        <dbt>
+            <profile>pii_transformer</profile>
+        </dbt>
+    </users>
+</clickhouse>

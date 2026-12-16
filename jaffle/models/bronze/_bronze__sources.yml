@@ -1,0 +1,139 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      Raw layer: the source files exactly as they arrived, loaded by ingestion/load_bronze.py
+      (not by dbt). Every source column is kept as text with its value unchanged, so a load
+      never rejects a row; typing happens in silver. Each row also gets batch_id, _source_file
+      and _loaded_at. Tables are MergeTree, partitioned by batch_id and sorted by (batch_id, id):
+      a filter on batch_id reads only that batch, and reloading a batch replaces its partition.
+      Contains PII in clear (customers): access should be limited to the loader and dbt.
+    schema: "{{ target.schema }}_bronze"
+    tables:
+      - name: cdc_orders
+        description: >
+          Debezium CDC events for the app's orders table: one row per change event, appended
+          batch by batch. Starts with a full snapshot (op = 'r') on 9 Apr 2018, then every
+          insert, update and delete. The same event can be delivered more than once and events
+          can land out of order, so the order of changes is given by lsn, not by file order.
+        columns:
+          - name: event_id
+            description: ID of the CDC event. Repeated when the same event is delivered again.
+            data_tests: [not_null]
+          - name: kafka_offset
+            description: Kafka offset of the event. Continuous, so a gap would mean lost events.
+          - name: op
+            description: "Change type: r = snapshot read, c = insert, u = update, d = delete."
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['r', 'c', 'u', 'd']
+          - name: lsn
+            description: Position of the change in the database log. Higher = later; defines the order of changes.
+            data_tests: [not_null]
+          - name: source_ts
+            description: When the change happened in the database (UTC). Not reliable for ordering.
+          - name: ingested_at
+            description: When the event landed in the warehouse (UTC).
+          - name: id
+            description: Order id. The only value filled on a delete.
+            data_tests: [not_null]
+          - name: user_id
+            description: Customer who placed the order (customers.id). Empty on deletes.
+          - name: status
+            description: "Order status after the change: placed, shipped, completed, return_pending, returned. Empty on deletes."
+          - name: created_at
+            description: When the order was created (UTC). Empty on deletes.
+          - name: updated_at
+            description: When the order was last changed (UTC). Empty on deletes.
+          - name: batch_id
+            description: Pipeline batch the row was loaded in (1 = data/batch_1, 2 = data/batch_2). Partition key.
+            data_tests: [not_null]
+          - name: _source_file
+            description: Name of the file the row was loaded from.
+          - name: _loaded_at
+            description: When load_bronze.py loaded the batch (UTC).
+
+      - name: cdc_payments
+        description: >
+          Debezium CDC events for the app's payments table: one row per change event, appended
+          batch by batch. Same CDC columns as cdc_orders. The gateway column was added by the
+          source team during the week and only exists from batch 2.
+        columns:
+          - name: event_id
+            description: ID of the CDC event. Repeated when the same event is delivered again.
+            data_tests: [not_null]
+          - name: kafka_offset
+            description: Kafka offset of the event. Continuous, so a gap would mean lost events.
+          - name: op
+            description: "Change type: r = snapshot read, c = insert, u = update, d = delete."
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ['r', 'c', 'u', 'd']
+          - name: lsn
+            description: Position of the change in the database log. Higher = later; defines the order of changes.
+            data_tests: [not_null]
+          - name: source_ts
+            description: When the change happened in the database (UTC). Not reliable for ordering.
+          - name: ingested_at
+            description: When the event landed in the warehouse (UTC).
+          - name: id
+            description: Payment id. The only value filled on a delete.
+            data_tests: [not_null]
+          - name: order_id
+            description: Order the payment belongs to (orders.id).
+          - name: payment_method
+            description: "credit_card, bank_transfer, coupon, gift_card, or apple_pay (from 14 Apr)."
+          - name: amount
+            description: Payment amount in cents.
+          - name: status
+            description: "Payment status after the change: pending, success, failed."
+          - name: created_at
+            description: When the payment was created (UTC).
+          - name: updated_at
+            description: When the payment was last changed (UTC).
+          - name: gateway
+            description: >
+              Payment gateway (e.g. stripe, adyen). Added by the source team mid-week: NULL for
+              rows loaded before the column existed, empty when the source sent no value.
+          - name: batch_id
+            description: Pipeline batch the row was loaded in. Partition key.
+            data_tests: [not_null]
+          - name: _source_file
+            description: Name of the file the row was loaded from.
+          - name: _loaded_at
+            description: When load_bronze.py loaded the batch (UTC).
+
+      - name: customers
+        description: >
+          Full daily export of the app's customers table: every batch holds a complete copy,
+          and each export replaces the previous one in the app's view. All exports are kept here
+          so customer history can be rebuilt. Exports can lag behind the app: changes made
+          10-12 Apr only appear in batch 2's export. Contains PII in clear.
+        columns:
+          - name: id
+            description: Customer id.
+            data_tests: [not_null]
+          - name: first_name
+            description: PII.
+          - name: last_name
+            description: PII.
+          - name: email
+            description: PII.
+          - name: phone
+            description: PII.
+          - name: created_at
+            description: When the customer was created (UTC).
+          - name: updated_at
+            description: When the customer was last changed (UTC).
+          - name: is_test
+            description: "'true' for test accounts, whose orders are excluded from revenue."
+          - name: batch_id
+            description: Pipeline batch (export) the row was loaded in. Partition key.
+            data_tests: [not_null]
+          - name: _source_file
+            description: Name of the file the row was loaded from.
+          - name: _loaded_at
+            description: When load_bronze.py loaded the batch (UTC).

@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: finance_daily_revenue
+    description: >
+      Daily revenue by order date and payment method, built with Finance's rules
+      (take-home-test/REQUIREMENTS.md): grouped by the UTC date of the order's created_at
+      and the payment method; only payments whose current status is success; excludes
+      returned orders, deleted orders and orders from test customers (orders from customers
+      missing from the exports are kept). Covers every order date; Finance's own file covers
+      10-16 Apr only and is compared in tests/assert_finance_daily_revenue_matches_finance.sql.
+      Rebuilt in full on every run, because a status change can move revenue on any past day.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['order_date', 'payment_method']
+    columns:
+      - name: order_date
+        description: UTC date of the order's created_at.
+        data_tests: [not_null]
+      - name: payment_method
+        description: Method of the payment. An order paid with two methods counts under both.
+        data_tests: [not_null]
+      - name: order_count
+        description: Distinct orders with a successful payment by this method on this day.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+      - name: amount
+        description: Sum of successful payments, in dollars.
+        data_tests: [not_null]
+
+seeds:
+  - name: finance_daily_revenue_reference
+    description: >
+      Finance's daily revenue, pulled directly from the app database for orders created
+      10 to 16 Apr 2018, with the same rules as finance_daily_revenue. Treated as the truth
+      and used only by the reconciliation test. Copy of take-home-test/data/finance_daily_revenue.csv,
+      loaded into the gold database next to finance_daily_revenue.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['order_date', 'payment_method']
+    columns:
+      - name: order_date
+        description: Order date (UTC).
+      - name: payment_method
+        description: Payment method.
+      - name: order_count
+        description: Distinct orders, as Finance counts them.
+      - name: amount
+        description: Revenue in dollars, as Finance computes it.

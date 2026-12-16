@@ -1,0 +1,27 @@
+Loading /app/take-home-test/data/batch_2 into jaffle_bronze
+  jaffle_bronze.cdc_orders    batch 2:  5729 rows
+  jaffle_bronze.cdc_payments  batch 2:  3102 rows
+  jaffle_bronze.customers     batch 2:   500 rows
+11:38:20  Running with dbt=1.12.8
+11:38:21  Registered adapter: clickhouse=1.10.4
+11:38:21  Found 4 models, 43 data tests, 1 seed, 1 operation, 3 sources, 680 macros
+11:38:21  
+11:38:21  Concurrency: 4 threads (target='dev')
+11:38:21  
+11:38:21  1 of 4 START sql table model `jaffle_silver`.`customers_history` ............... [RUN]
+11:38:21  2 of 4 START sql incremental model `jaffle_silver`.`orders` .................... [RUN]
+11:38:21  3 of 4 START sql incremental model `jaffle_silver`.`payments` .................. [RUN]
+11:38:21  1 of 4 OK created sql table model `jaffle_silver`.`customers_history` .......... [OK in 0.29s]
+11:38:21  2 of 4 OK created sql incremental model `jaffle_silver`.`orders` ............... [OK in 0.31s]
+11:38:21  3 of 4 OK created sql incremental model `jaffle_silver`.`payments` ............. [OK in 0.32s]
+11:38:21  4 of 4 START sql table model `jaffle_gold`.`finance_daily_revenue` ............. [RUN]
+11:38:21  4 of 4 OK created sql table model `jaffle_gold`.`finance_daily_revenue` ........ [OK in 0.08s]
+11:38:21  
+11:38:22  1 of 1 START hook: jaffle.on-run-end.0 ......................................... [RUN]
+11:38:22  1 of 1 OK hook: jaffle.on-run-end.0 ............................................ [OK in 0.07s]
+11:38:22  
+11:38:22  Finished running 2 incremental models, 1 project hook, 2 table models in 0 hours 0 minutes and 0.63 seconds (0.63s).
+11:38:22  
+11:38:22  Completed successfully
+11:38:22  
+11:38:22  Done. PASS=5 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=5

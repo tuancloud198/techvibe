@@ -1,0 +1,20 @@
+# Local settings: PII salt and proxy. Copy .env.example to .env instead.
+.env
+
+# dbt: build artifacts, installed packages, logs, local user id
+jaffle/target/
+jaffle/dbt_packages/
+jaffle/.user.yml
+logs/
+*.log
+!output/*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/

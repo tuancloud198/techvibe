@@ -1,0 +1,57 @@
+
+# Name your project! Project names should contain only lowercase characters
+# and underscores. A good package name should reflect your organization's
+# name or the intended use of these models
+name: 'jaffle'
+version: '1.0.0'
+
+# This setting configures which "profile" dbt uses for this project.
+profile: 'jaffle'
+
+# These configurations specify where dbt should look for different types of files.
+# The `model-paths` config, for example, states that models in this project can be
+# found in the "models/" directory. You probably won't need to change these!
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:         # directories to be removed by `dbt clean`
+  - "target"
+  - "dbt_packages"
+
+
+# Layers. ClickHouse has no nested schemas, so each layer is a database named
+# <target schema>_<layer>: jaffle_bronze, jaffle_silver, jaffle_gold.
+# Bronze is written by ingestion/load_bronze.py and declared as a dbt source.
+# Store model, seed and source descriptions as ClickHouse table and column comments,
+# so they are visible to anyone browsing the database, not only in dbt docs.
+on-run-end:
+  - "{{ persist_source_docs() }}"
+
+models:
+  jaffle:
+    +persist_docs:
+      relation: true
+      columns: true
+    silver:
+      +schema: silver
+    gold:
+      +schema: gold
+
+seeds:
+  jaffle:
+    +persist_docs:
+      relation: true
+      columns: true
+    # Finance's numbers pulled straight from the app database (copy of
+    # take-home-test/data/finance_daily_revenue.csv). Lives in gold, next to the model it checks.
+    finance_daily_revenue_reference:
+      +schema: gold
+      +column_types:
+        order_date: Date
+        payment_method: String
+        order_count: UInt64
+        amount: Decimal(18, 2)

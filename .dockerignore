@@ -1,0 +1,12 @@
+.git
+.DS_Store
+**/.DS_Store
+take-home-test/data/
+**/.venv/
+target/
+dbt_packages/
+logs/
+.venv/
+__pycache__/
+*.pyc
+.env

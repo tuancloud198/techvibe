@@ -1,0 +1,59 @@
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8
+    container_name: jaffle-clickhouse
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-dbt}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-dbt}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      # Key for hashing PII; exposed to the dbt user as the read-only setting custom_pii_salt.
+      # Quoted: ClickHouse reads custom settings from config as SQL literals.
+      PII_SALT: "'${PII_SALT:?Set PII_SALT in .env}'"
+    ports:
+      - "8123:8123" # HTTP
+      - "9000:9000" # native protocol
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./docker/clickhouse/config.d/custom_settings.xml:/etc/clickhouse-server/config.d/custom_settings.xml:ro
+      - ./docker/clickhouse/users.d/pii_salt.xml:/etc/clickhouse-server/users.d/pii_salt.xml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user $$CLICKHOUSE_USER --password $$CLICKHOUSE_PASSWORD -q 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  dbt:
+    build:
+      context: .
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1},clickhouse
+    image: jaffle-dbt
+    container_name: jaffle-dbt
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1},clickhouse
+      http_proxy: ${HTTP_PROXY:-}
+      https_proxy: ${HTTPS_PROXY:-}
+      no_proxy: ${NO_PROXY:-localhost,127.0.0.1},clickhouse
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-dbt}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-dbt}
+      DBT_PROFILES_DIR: /app/jaffle
+      DBT_USE_COLORS: "false" # plain text in saved logs
+    volumes:
+      - .:/app
+    working_dir: /app/jaffle
+
+volumes:
+  clickhouse-data:

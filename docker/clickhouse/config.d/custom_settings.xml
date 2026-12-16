@@ -1,0 +1,4 @@
+<clickhouse>
+    <!-- Allow custom settings named custom_* (used for custom_pii_salt). SQL_ is the default. -->
+    <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
+</clickhouse>

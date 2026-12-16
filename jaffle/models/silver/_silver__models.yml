@@ -1,0 +1,186 @@
+version: 2
+
+models:
+  - name: orders
+    description: >
+      Current state of every order in the app database, rebuilt from the CDC events in
+      bronze.cdc_orders: one row per order_id, typed and deduplicated. The row comes from the
+      order's event with the highest lsn; repeated deliveries of that event resolve to the
+      earliest one. Deleted orders stay as tombstones (is_deleted = true, other attributes NULL)
+      so a late event cannot bring them back. Incremental: each run reads only new bronze
+      batches and merges them with the current rows for the same orders (delete_insert).
+    columns:
+      - name: order_id
+        description: Order id. Primary key.
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Customer who placed the order. NULL for deleted orders.
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_deleted"
+          - relationships:
+              arguments:
+                to: ref('customers_history')
+                field: customer_id
+              config:
+                where: "not is_deleted"
+                severity: warn # customers 900-902 have orders but are missing from every export
+      - name: status
+        description: "Current status: placed, shipped, completed, return_pending, returned. NULL for deleted orders."
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_deleted"
+          - accepted_values:
+              arguments:
+                values: ['placed', 'shipped', 'completed', 'return_pending', 'returned']
+      - name: created_at
+        description: When the order was created (UTC). Its date is the order date used for revenue. NULL for deleted orders.
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_deleted"
+      - name: updated_at
+        description: When the order was last changed (UTC). NULL for deleted orders.
+      - name: is_deleted
+        description: True when the order's latest event is a delete, i.e. the order no longer exists in the app.
+      - name: _lsn
+        description: Log position of the event that set this state.
+        data_tests: [not_null]
+      - name: _op
+        description: "Change type of that event: r, c, u or d."
+      - name: _event_id
+        description: CDC event id of that event, to trace the row back to bronze.
+      - name: _source_ts
+        description: When that change happened in the database (UTC).
+      - name: _ingested_at
+        description: When that event landed in the warehouse (UTC).
+      - name: _batch_id
+        description: Bronze batch of that event. The incremental watermark is max(_batch_id).
+
+  - name: payments
+    description: >
+      Current state of every payment in the app database, rebuilt from the CDC events in
+      bronze.cdc_payments: one row per payment_id, typed and deduplicated, with the same rules
+      and incremental logic as orders. Includes the gateway column, which is NULL until the
+      source sends it. Amounts are kept in cents as in the source and also given in dollars.
+    columns:
+      - name: payment_id
+        description: Payment id. Primary key.
+        data_tests: [unique, not_null]
+      - name: order_id
+        description: Order the payment belongs to.
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_deleted"
+          - relationships:
+              arguments:
+                to: ref('orders')
+                field: order_id
+              config:
+                where: "not is_deleted"
+                # Warn: orders and payments are separate CDC streams, so a payment can land
+                # before its order (orders 1589 and 1688: created 13 Apr, landed 15 Apr).
+                severity: warn
+      - name: payment_method
+        description: "credit_card, bank_transfer, coupon, gift_card, or apple_pay (from 14 Apr)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['credit_card', 'coupon', 'bank_transfer', 'gift_card', 'apple_pay'] # apple_pay from 14 Apr
+      - name: amount_cents
+        description: Payment amount in cents, as in the source.
+        data_tests:
+          - not_null:
+              config:
+                where: "not is_deleted"
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+              config:
+                severity: warn # payment 2186 is -3900 'success': flag it, silver keeps what the app holds
+      - name: amount
+        description: Payment amount in dollars (amount_cents / 100), Decimal(18, 2).
+      - name: status
+        description: "Current status: pending, success or failed. Only success counts as revenue."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['pending', 'success', 'failed']
+      - name: gateway
+        description: >
+          Payment gateway (e.g. stripe, adyen). Added by the source team mid-week: NULL for
+          payments last changed before it existed, or when the source sent an empty value.
+      - name: created_at
+        description: When the payment was created (UTC).
+      - name: updated_at
+        description: When the payment was last changed (UTC).
+      - name: is_deleted
+        description: True when the payment's latest event is a delete. None so far.
+      - name: _lsn
+        description: Log position of the event that set this state.
+        data_tests: [not_null]
+      - name: _op
+        description: "Change type of that event: r, c, u or d."
+      - name: _event_id
+        description: CDC event id of that event, to trace the row back to bronze.
+      - name: _source_ts
+        description: When that change happened in the database (UTC).
+      - name: _ingested_at
+        description: When that event landed in the warehouse (UTC).
+      - name: _batch_id
+        description: Bronze batch of that event. The incremental watermark is max(_batch_id).
+
+  - name: customers_history
+    description: >
+      Every version of every customer (SCD type 2), rebuilt on each run from all the daily
+      exports in bronze.customers: one row per customer per version. A version is valid from
+      valid_from (its updated_at) until valid_to (NULL for the newest). No PII in clear: name,
+      email and phone are HMAC-SHA256 hashes keyed with a salt held only by the ClickHouse
+      server (see macros/pii_hash.sql), normalised before hashing so formatting alone is not
+      a change.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['customer_id', 'valid_from']
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: >
+              match(first_name_hash, '^[0-9a-f]{64}$') and match(last_name_hash, '^[0-9a-f]{64}$')
+              and match(email_hash, '^[0-9a-f]{64}$') and match(phone_hash, '^[0-9a-f]{64}$')
+    columns:
+      - name: customer_id
+        description: Customer id. With valid_from, identifies a version.
+        data_tests: [not_null]
+      - name: first_name_hash
+        description: Salted hash of lower(trim(first_name)).
+      - name: last_name_hash
+        description: Salted hash of lower(trim(last_name)).
+      - name: email_hash
+        description: Salted hash of lower(trim(email)). Changes when the customer changes email.
+        data_tests: [not_null]
+      - name: phone_hash
+        description: Salted hash of the phone number's digits.
+      - name: is_test
+        description: True for test accounts. Orders from test customers are excluded from revenue.
+      - name: created_at
+        description: When the customer was created (UTC).
+      - name: updated_at
+        description: When this version was written in the app (UTC).
+      - name: valid_from
+        description: Start of this version's validity (its updated_at).
+        data_tests: [not_null]
+      - name: valid_to
+        description: Start of the next version, or NULL for the customer's newest version.
+      - name: is_current
+        description: >
+          Newest version of a customer that is still in the latest export. A customer whose
+          newest version is missing from the latest export was deleted in the app.
+      - name: _first_seen_batch_id
+        description: First batch whose customers export contained this exact version.
+      - name: _last_seen_batch_id
+        description: >
+          Last batch whose customers export contained this exact version. On a customer's newest
+          version, a value below the latest batch means the customer was deleted in the app.
